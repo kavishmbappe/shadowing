@@ -73,6 +73,8 @@ function words(show) { $("lines").hidden = $("opts").hidden = !show; $("cover").
 // ---------- video ----------
 class Stopped extends Error {}
 const check = id => { if (id !== run) throw new Stopped(); };
+// YouTube may turn on its own captions, which would give away the listening parts.
+const hideCaptions = () => { try { player.unloadModule("captions"); } catch {} };
 // Play from a to b seconds, then pause. Resolves when b is reached.
 async function play(a, b, rate, id) {
   player.setPlaybackRate(rate); player.seekTo(a, true); player.playVideo();
@@ -82,7 +84,7 @@ async function play(a, b, rate, id) {
     check(id);
     const t = player.getCurrentTime(), playing = player.getPlayerState() === 1;
     const fresh = began || Math.abs(t - a) < 1.2 || performance.now() - t0 > 1200; // ignore the old position until the jump lands
-    if (playing && fresh && t >= a - 1 && t < b) { if (!began) { began = true; note(""); if (player.getPlaybackRate() !== rate) player.setPlaybackRate(rate); } light(clip.lines.findIndex(l => t >= l.s - .05 && t < l.e - .05)); }
+    if (playing && fresh && t >= a - 1 && t < b) { if (!began) { began = true; note(""); if (player.getPlaybackRate() !== rate) player.setPlaybackRate(rate); hideCaptions(); } light(clip.lines.findIndex(l => t >= l.s - .05 && t < l.e - .05)); }
     if ((began || (playing && fresh && t < b + 5)) && t >= b - .06) break;
     if (!began && performance.now() - t0 > 3500) note("If the video hasn't started, tap play on it once. If an ad is showing, let it finish and this will carry on.");
   }
