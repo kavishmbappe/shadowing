@@ -1,0 +1,24 @@
+[
+ {"id":"akane18-weather","title":"The weather finally cooled down","speaker":"あかね的日本語教室","video":"2gZnx4mVQio","level":"N4 to N3","tip":"Listen for けれども. Her voice stays up there because she isn't finished yet.",
+  "lines":[
+   {"s":52.04,"e":57.03,"ja":"ここ[最近|さいきん]、[気温|きおん]が[少|すこ]し[落|お]ち[着|つ]いてきました。","en":"Lately the temperature has settled down a little."},
+   {"s":57.03,"e":60.52,"ja":"けっこう[暑|あつ]い[日|ひ]が[多|おお]かったんですけれども、","en":"We had quite a lot of hot days, but"},
+   {"s":60.52,"e":64.39,"ja":"もう30[度|ど]はいかないですね。","en":"it doesn't reach 30 degrees anymore."},
+   {"s":64.39,"e":71.97,"ja":"[涼|すず]しい[時|とき]は、[本当|ほんとう]に[朝|あさ]は16[度|ど]とか、ちょっと[寒|さむ]いですね。","en":"When it's cool, mornings are really around 16 degrees, so it's a bit cold."},
+   {"s":71.97,"e":76.13,"ja":"[一気|いっき]に[秋|あき]の[気温|きおん]になりました。","en":"It turned into autumn weather all at once."}]},
+ {"id":"akane18-morning","title":"I'm a morning person","speaker":"あかね的日本語教室","video":"2gZnx4mVQio","level":"N4 to N3","tip":"多いんですけど runs together as one piece. Don't stop between the words.",
+  "lines":[
+   {"s":274.37,"e":278.35,"ja":"でも[朝|あさ]は[得意|とくい]なほうかも。","en":"But I might actually be good with mornings."},
+   {"s":278.35,"e":285.80,"ja":"[仕事|しごと]も[基本的|きほんてき]には[朝|あさ]からやるタイプです。","en":"With work too, I'm basically the type who starts in the morning."},
+   {"s":285.80,"e":290.67,"ja":"[自分|じぶん]の[家|いえ]で[私|わたし]は[仕事|しごと]をすることが[多|おお]いんですけど、","en":"I often work from my own home, and"},
+   {"s":290.67,"e":295.48,"ja":"だいたい[7時|しちじ][半|はん]くらいから[仕事|しごと]を[始|はじ]めます。","en":"I usually start working from around 7:30."},
+   {"s":295.48,"e":297.27,"ja":"その[方|ほう]がいいですね。","en":"It's better that way."}]},
+ {"id":"akane18-topic","title":"What should I talk about?","speaker":"あかね的日本語教室","video":"2gZnx4mVQio","level":"N4 to N3","tip":"どうしよう and じゃあこれにしよう are real thinking-out-loud Japanese. Copy the mood too.",
+  "lines":[
+   {"s":111.35,"e":117.10,"ja":"[今日|きょう]はね、[何|なに]を[話|はな]すか[全然|ぜんぜん][決|き]めてないです。","en":"Today, I haven't decided at all what to talk about."},
+   {"s":117.10,"e":119.25,"ja":"どうしよう、[何|なに][話|はな]そうかなって、","en":"Like, what do I do, what should I talk about?"},
+   {"s":119.25,"e":124.12,"ja":"[今|いま]ちょっと[考|かんが]えながら[撮影|さつえい]してるんですけど、どうしよう。","en":"I'm sort of thinking about it while I film. What do I do?"},
+   {"s":124.12,"e":127.60,"ja":"じゃあ、これにしよう。","en":"Okay, let's go with this."},
+   {"s":127.60,"e":133.30,"ja":"これは[前|まえ]Podcastでも[話|はな]したことがあるテーマなんですけど、","en":"This is a topic I've talked about on my podcast before, but"},
+   {"s":133.30,"e":139.50,"ja":"[朝型|あさがた]か[夜型|よるがた]かについて、ちょっと[話|はな]したいと[思|おも]います。","en":"I'd like to talk a little about being a morning person or a night person."}]}
+]
