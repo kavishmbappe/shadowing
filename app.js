@@ -158,27 +158,40 @@ const light = i => [...$("lines").querySelectorAll("button")].forEach((b, k) => 
 function words(show) { $("lines").hidden = $("opts").hidden = !show; $("cover").hidden = show; }
 
 // ---------- video ----------
+let playing = 0, quietUntil = 0;
+const calm = () => { quietUntil = performance.now() + 1500; }; // the player can report "playing" a moment after we pause it
+// Pressing play on the video itself should do the same thing as our Start button, not run the whole vlog.
+function videoState(e) {
+  if (e.data !== 1 || playing || $("session").hidden || !clip) return;
+  player.pauseVideo();
+  if (performance.now() < quietUntil || active || recorder) return;
+  if (steps[at] && steps[at].mode !== "record" && !$("work").hidden && $("count").textContent !== "Done") go();
+}
 class Stopped extends Error {}
 const check = id => { if (id !== run) throw new Stopped(); };
 // YouTube may turn on its own captions, which would give away the listening parts.
 const hideCaptions = () => { try { player.unloadModule("captions"); } catch {} };
 // Play from a to b seconds, then pause. Resolves when b is reached.
 async function play(a, b, rate, id) {
+  playing = id;
+  try { await playRange(a, b, rate, id); } finally { if (playing === id) playing = 0; calm(); }
+}
+async function playRange(a, b, rate, id) {
   player.setPlaybackRate(rate); player.seekTo(a, true); player.playVideo(); hideCaptions();
   const t0 = performance.now(); let began = false;
   for (;;) {
     await sleep(40);
     check(id);
-    const t = player.getCurrentTime(), playing = player.getPlayerState() === 1;
+    const t = player.getCurrentTime(), on = player.getPlayerState() === 1;
     const fresh = began || Math.abs(t - a) < 1.2 || performance.now() - t0 > 1200; // ignore the old position until the jump lands
-    if (playing && fresh && t >= a - 1 && t < b) { if (!began) { began = true; note(""); if (player.getPlaybackRate() !== rate) player.setPlaybackRate(rate); hideCaptions(); } light(clip.lines.findIndex(l => t >= l.s - .05 && t < l.e - .05)); }
-    if ((began || (playing && fresh && t < b + 5)) && t >= b - .06) break;
+    if (on && fresh && t >= a - 1 && t < b) { if (!began) { began = true; note(""); if (player.getPlaybackRate() !== rate) player.setPlaybackRate(rate); hideCaptions(); } light(clip.lines.findIndex(l => t >= l.s - .05 && t < l.e - .05)); }
+    if ((began || (on && fresh && t < b + 5)) && t >= b - .06) break;
     if (!began && performance.now() - t0 > 3500) note("If the video hasn't started, tap play on it once. If an ad is showing, let it finish and this will carry on.");
   }
   player.pauseVideo(); light(-1);
 }
 async function wait(ms, id) { const t = performance.now(); while (performance.now() - t < ms) { await sleep(40); check(id); } }
-const halt = () => { run++; active = false; if (ready) player.pauseVideo(); light(-1); };
+const halt = () => { run++; active = false; playing = 0; calm(); if (ready) player.pauseVideo(); light(-1); };
 
 async function playLine(i) {
   if (!ready || recorder) return;
@@ -310,7 +323,7 @@ function loadVideo() {
   window.onYouTubeIframeAPIReady = () => {
     loaded = clip.video;
     player = new YT.Player("player", {videoId: loaded, playerVars: {playsinline: 1, rel: 0, start: Math.floor(start()), cc_load_policy: 0, origin: location.origin},
-      events: {onApiChange: hideCaptions, onReady: () => { ready = true; if (clip && clip.video !== loaded) loadVideo(); }, onError: () => note("YouTube wouldn't play this video. Try another clip, or ask Claude to swap it.")}});
+      events: {onApiChange: hideCaptions, onStateChange: videoState, onReady: () => { ready = true; if (clip && clip.video !== loaded) loadVideo(); }, onError: () => note("YouTube wouldn't play this video. Try another clip, or ask Claude to swap it.")}});
   };
   const s = el("script", {src: "https://www.youtube.com/iframe_api"}); s.onerror = () => { asked = false; note("YouTube didn't load. Check your connection, or turn off blockers for this site."); }; document.head.append(s);
 }
