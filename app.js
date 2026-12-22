@@ -164,7 +164,7 @@ const check = id => { if (id !== run) throw new Stopped(); };
 const hideCaptions = () => { try { player.unloadModule("captions"); } catch {} };
 // Play from a to b seconds, then pause. Resolves when b is reached.
 async function play(a, b, rate, id) {
-  player.setPlaybackRate(rate); player.seekTo(a, true); player.playVideo();
+  player.setPlaybackRate(rate); player.seekTo(a, true); player.playVideo(); hideCaptions();
   const t0 = performance.now(); let began = false;
   for (;;) {
     await sleep(40);
@@ -310,7 +310,7 @@ function loadVideo() {
   window.onYouTubeIframeAPIReady = () => {
     loaded = clip.video;
     player = new YT.Player("player", {videoId: loaded, playerVars: {playsinline: 1, rel: 0, start: Math.floor(start()), cc_load_policy: 0, origin: location.origin},
-      events: {onReady: () => { ready = true; if (clip && clip.video !== loaded) loadVideo(); }, onError: () => note("YouTube wouldn't play this video. Try another clip, or ask Claude to swap it.")}});
+      events: {onApiChange: hideCaptions, onReady: () => { ready = true; if (clip && clip.video !== loaded) loadVideo(); }, onError: () => note("YouTube wouldn't play this video. Try another clip, or ask Claude to swap it.")}});
   };
   const s = el("script", {src: "https://www.youtube.com/iframe_api"}); s.onerror = () => { asked = false; note("YouTube didn't load. Check your connection, or turn off blockers for this site."); }; document.head.append(s);
 }
