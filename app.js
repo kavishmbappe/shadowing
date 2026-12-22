@@ -93,7 +93,7 @@ function planMinutes(c, d) {
 let month = 0;
 function home() {
   const c = current(), st = status(c.id), n = S.now, going = n && n.d === today() && n.clip === c.id && (n.at > 0 || n.ms > 0);
-  $("hThumb").style.backgroundImage = /^[\w-]{11}$/.test(c.video) ? `url(https://i.ytimg.com/vi/${c.video}/hqdefault.jpg)` : "";
+  $("hThumb").style.backgroundImage = /^[\w-]{11}$/.test(c.video) ? `url(https://i.ytimg.com/vi/${c.video}/hq720.jpg)` : "";
   $("hTitle").textContent = c.title; $("hBy").textContent = c.speaker;
   $("hPips").replaceChildren(pips(st));
   $("hState").textContent = going ? `Day ${st.day} of ${DAYS}. You stopped at ${plan(st.day)[n.at]?.name || "the start"}.` : st.today ? (st.finished ? "You finished this clip today." : `Day ${st.done} is done. Day ${st.done + 1} opens tomorrow.`) : st.finished ? "You've finished every clip. Ask Claude for more, or replay one." : `Day ${st.day} of ${DAYS}, about ${planMinutes(c, st.day)} minutes`;
