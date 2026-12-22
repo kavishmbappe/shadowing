@@ -1,12 +1,19 @@
 // Shadowing: one short YouTube clip, four days, about 10 minutes a day.
 const $ = id => document.getElementById(id);
-const DAYS = 4, KEY = "shadowing-v1";
-const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-"); };
+const DAYS = 4, KEY = "shadowing-v2", OLD = "shadowing-v1", COUNTS_AT = 3; // minutes needed for a day to count
+const iso = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
+const today = () => iso(new Date());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- saved progress (this browser only) ----------
-let S = {clip: null, day: 1, last: null, sessions: 0, furi: true, eng: false};
-try { S = {...S, ...JSON.parse(localStorage.getItem(KEY) || "{}")}; } catch {}
+// log: one entry per clip per day practiced {d: date, clip, min}. Everything else on the home page is worked out from it.
+// now: a session you're partway through {d, clip, at: step, ms: time practiced}
+let S = {log: [], clip: null, picked: 0, goal: 5, furi: true, eng: false, now: null};
+try {
+  const v2 = localStorage.getItem(KEY), v1 = localStorage.getItem(OLD);
+  if (v2) S = {...S, ...JSON.parse(v2)};
+  else if (v1) { const o = JSON.parse(v1); S.clip = o.clip; S.furi = o.furi ?? true; S.eng = o.eng ?? false; if (o.last) S.log.push({d: o.last, clip: o.clip, min: 10}); }
+} catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 
 // ---------- recordings (this browser only) ----------
@@ -35,8 +42,34 @@ function plan(day) {
     {name: "No text", mode: "play", reps: 5, rate: 1, text: false, how: "Shadow with the words hidden. Mumble through the parts you miss."}, rec];
 }
 
-let clips = [], clip, steps = [], at = 0, player, ready = false, run = 0, rep = 0, li = 0, practice = false, urls = [];
+let clips = [], clip, steps = [], at = 0, player, ready = false, run = 0, rep = 0, li = 0, urls = [], active = false, day = 1;
 const start = () => clip.lines[0].s, end = () => clip.lines.at(-1).e;
+
+// ---------- working things out from the log ----------
+function status(id) {
+  const dates = new Set(S.log.filter(x => x.clip === id).map(x => x.d)), n = dates.size, t = dates.has(today());
+  return {done: Math.min(n, DAYS), today: t, finished: n >= DAYS, day: Math.min(t ? n : n + 1, DAYS)};
+}
+const practiced = () => new Set(S.log.map(x => x.d));
+const minutesTotal = () => S.log.reduce((a, x) => a + x.min, 0);
+const clipsDone = () => clips.filter(c => status(c.id).finished).length;
+const monday = d => { const m = new Date(d.getFullYear(), d.getMonth(), d.getDate()); m.setDate(m.getDate() - (m.getDay() + 6) % 7); return m; };
+const weekDates = m => Array.from({length: 7}, (_, i) => iso(new Date(m.getFullYear(), m.getMonth(), m.getDate() + i)));
+const weekCount = m => { const p = practiced(); return weekDates(m).filter(d => p.has(d)).length; };
+function weeksHit() { // weeks in a row at the goal; this week only adds to it, it never breaks it
+  const m = monday(new Date()); let n = weekCount(m) >= S.goal ? 1 : 0;
+  for (let k = 0; k < 520; k++) { m.setDate(m.getDate() - 7); if (weekCount(m) < S.goal) break; n++; }
+  return n;
+}
+const MILES = [["First session", () => practiced().size, 1, "day"], ["First clip finished", clipsDone, 1, "clip"], ["7 days of practice", () => practiced().size, 7, "days"], ["60 minutes of practice", minutesTotal, 60, "minutes"],
+  ["3 clips finished", clipsDone, 3, "clips"], ["20 days of practice", () => practiced().size, 20, "days"], ["300 minutes of practice", minutesTotal, 300, "minutes"], ["50 days of practice", () => practiced().size, 50, "days"], ["1,000 minutes of practice", minutesTotal, 1000, "minutes"]];
+const earned = () => MILES.filter(m => m[1]() >= m[2]).map(m => m[0]);
+// Stay on your clip until all four days are done, then move on the day after.
+function current() {
+  let c = clips.find(c => c.id === S.clip) || clips[0]; const st = status(c.id);
+  if (st.finished && !st.today && S.picked !== today()) c = clips.find(x => !status(x.id).finished) || c;
+  return c;
+}
 
 // ---------- drawing ----------
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -48,21 +81,75 @@ function ruby(text) {
 const btn = (label, fn, go) => el("button", {type: "button", className: go ? "go" : "", onclick: fn}, label);
 const acts = (...b) => $("acts").replaceChildren(...b);
 const note = t => { $("note").hidden = !t; $("note").textContent = t || ""; };
-function minutes() {
-  const len = end() - start();
-  return Math.round(steps.reduce((t, s) => t + (s.mode === "record" ? 75 : s.mode === "lines" ? clip.lines.reduce((a, l) => a + (l.e - l.s) * 2.3 + .5, 0) * s.reps : (len / s.rate + 2) * s.reps) + 8, 0) / 60);
+const plural = (n, w) => `${n.toLocaleString("en")} ${w}${n === 1 ? "" : "s"}`;
+const pips = st => el("span", {className: "pips", role: "img", ariaLabel: `${st.done} of ${DAYS} days done`}, ...Array.from({length: DAYS}, (_, i) => el("i", {className: i < st.done ? "on" : ""})));
+const stamp = () => el("b", {className: "stamp", lang: "ja"}, "済");
+function planMinutes(c, d) {
+  const len = c.lines.at(-1).e - c.lines[0].s;
+  return Math.round(plan(d).reduce((t, s) => t + (s.mode === "record" ? 75 : s.mode === "lines" ? c.lines.reduce((a, l) => a + (l.e - l.s) * 2.3 + .5, 0) * s.reps : (len / s.rate + 2) * s.reps) + 8, 0) / 60);
 }
+
+// ---------- home page ----------
+let month = 0;
+function home() {
+  const c = current(), st = status(c.id), n = S.now, going = n && n.d === today() && n.clip === c.id && (n.at > 0 || n.ms > 0);
+  $("hThumb").style.backgroundImage = /^[\w-]{11}$/.test(c.video) ? `url(https://i.ytimg.com/vi/${c.video}/hqdefault.jpg)` : "";
+  $("hTitle").textContent = c.title; $("hBy").textContent = c.speaker;
+  $("hPips").replaceChildren(pips(st));
+  $("hState").textContent = going ? `Day ${st.day} of ${DAYS}. You stopped at ${plan(st.day)[n.at]?.name || "the start"}.` : st.today ? (st.finished ? "You finished this clip today." : `Day ${st.done} is done. Day ${st.done + 1} opens tomorrow.`) : st.finished ? "You've finished every clip. Ask Claude for more, or replay one." : `Day ${st.day} of ${DAYS}, about ${planMinutes(c, st.day)} minutes`;
+  $("hGo").textContent = going ? "Keep going" : st.today || st.finished ? "Practice again" : "Start today's session";
+  $("hGo").onclick = () => open(c.id);
+  // this week
+  const m = monday(new Date()), p = practiced(), wk = weekCount(m), left = S.goal - wk, hit = weeksHit();
+  $("wHead").textContent = `${wk} of ${S.goal} days this week`;
+  $("wText").textContent = left > 0 ? (wk ? `${plural(left, "more day")} to reach your goal.` : "Do one today to get this week started.") : "You hit your goal this week.";
+  if (hit > 1) $("wText").textContent += ` That's ${hit} weeks in a row.`;
+  $("week").replaceChildren(...weekDates(m).map((d, i) => el("li", {className: d === today() ? "now" : "", ariaLabel: ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][i] + (p.has(d) ? ", practiced" : "")}, el("span", {}, "MTWTFSS"[i]), p.has(d) ? stamp() : el("b", {}))));
+  $("goal").value = S.goal;
+  // month card
+  const now = new Date(), f = new Date(now.getFullYear(), now.getMonth() + month, 1), days = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+  $("mName").textContent = f.toLocaleDateString("en", {month: "long", year: "numeric"}); $("mNext").disabled = month >= 0;
+  $("month").replaceChildren(...Array.from({length: (f.getDay() + 6) % 7}, () => el("li")), ...Array.from({length: days}, (_, i) => { const d = iso(new Date(f.getFullYear(), f.getMonth(), i + 1)); return el("li", {className: d === today() ? "now" : "", ariaLabel: `${i + 1}${p.has(d) ? ", practiced" : ""}`}, p.has(d) ? stamp() : el("span", {}, String(i + 1))); }));
+  // totals and milestones
+  $("tMin").textContent = minutesTotal().toLocaleString("en"); $("tDays").textContent = p.size; $("tClips").textContent = clipsDone();
+  const got = earned(), nx = MILES.find(x => x[1]() < x[2]);
+  $("nextM").hidden = !nx;
+  if (nx) { $("nmName").textContent = nx[0]; $("nmNum").textContent = `${nx[1]()} of ${nx[2].toLocaleString("en")} ${nx[3]}`; $("nmBar").style.width = Math.min(100, nx[1]() / nx[2] * 100) + "%"; }
+  $("got").replaceChildren(...got.map(g => el("li", {}, g))); $("got").hidden = !got.length;
+  // clips
+  $("clips").replaceChildren(...clips.map(k => {
+    const s = status(k.id), row = el("li", {className: k.id === c.id ? "cur" : ""}, el("div", {className: "cinfo"}, el("strong", {}, k.title), el("span", {className: "soft"}, s.finished ? "Finished" : s.done ? `Day ${s.done} of ${DAYS} done` : "Not started")), pips(s), btn(s.finished ? "Replay" : k.id === c.id ? "Open" : s.done ? "Continue" : "Start", () => { S.clip = k.id; S.picked = today(); save(); open(k.id); }));
+    const takes = el("div", {className: "takes"}); row.append(takes);
+    if (s.done > 1) Promise.all([store.get(k.id + ":first"), store.get(k.id + ":last")]).then(([a, b]) => { if (a && b) takes.append(btn("Hear my first and latest", e => { takes.replaceChildren(take("First recording", a), take("Latest recording", b)); })); });
+    return row;
+  }));
+}
+
+// ---------- moving between home and a session ----------
+function open(id) {
+  clip = clips.find(c => c.id === id); if (S.clip !== id) { S.clip = id; save(); }
+  day = status(id).day;
+  steps = plan(day); at = 0;
+  if (S.now && S.now.d === today() && S.now.clip === id) at = Math.min(S.now.at, steps.length - 1); else S.now = {d: today(), clip: id, at: 0, ms: 0};
+  save(); drawLines();
+  if (location.hash === "#session") view(); else location.hash = "session";
+}
+function view() {
+  const inSession = location.hash === "#session";
+  if (inSession && !clip) return open(current().id);
+  $("home").hidden = inSession; $("session").hidden = !inSession; scrollTo(0, 0);
+  if (inSession) { loadVideo(); show(); } else { halt(); stopMic(); home(); }
+}
+const goHome = () => { location.hash = ""; };
+addEventListener("hashchange", () => { if (!takeSync()) view(); });
+
 function draw() {
   document.body.classList.toggle("nofuri", !S.furi); document.body.classList.toggle("noen", !S.eng);
   $("furi").setAttribute("aria-pressed", S.furi); $("eng").setAttribute("aria-pressed", S.eng);
   $("title").textContent = clip.title;
-  $("sub").textContent = `Day ${S.day} of ${DAYS}, about ${minutes()} minutes`;
-  $("days").setAttribute("aria-label", `Day ${S.day} of ${DAYS}`);
-  const doneToday = S.last === today();
-  $("days").replaceChildren(...Array.from({length: DAYS}, (_, i) => el("span", {className: i + 1 < S.day || (i + 1 === S.day && doneToday) ? "done" : i + 1 === S.day ? "now" : ""}, String(i + 1))));
-  $("route").replaceChildren(...steps.map((s, i) => el("li", {className: i < at ? "done" : i === at ? "now" : ""}, s.name)));
-  $("credit").replaceChildren("Clip from ", el("a", {href: `https://www.youtube.com/watch?v=${clip.video}&t=${Math.floor(start())}s`, target: "_blank", rel: "noopener"}, clip.speaker + " on YouTube"), `. Sessions done: ${S.sessions}`);
-  $("skip").hidden = clips.length < 2;
+  $("sub").textContent = `Day ${day} of ${DAYS}, about ${planMinutes(clip, day)} minutes`;
+  $("route").replaceChildren(...steps.map((s, i) => { const b = el("button", {type: "button", className: i < at ? "done" : i === at ? "now" : "", onclick: () => { stopMic(); at = i; show(); }}, s.name); if (i === at) b.setAttribute("aria-current", "step"); return el("li", {}, b); }));
+  $("credit").replaceChildren("Clip from ", el("a", {href: `https://www.youtube.com/watch?v=${clip.video}&t=${Math.floor(start())}s`, target: "_blank", rel: "noopener"}, clip.speaker + " on YouTube"));
 }
 function drawLines() {
   $("lines").replaceChildren(...clip.lines.map((l, i) => el("li", {}, el("button", {type: "button", title: "Play this line", onclick: () => playLine(i)}, el("span", {lang: "ja"}, ...ruby(l.ja)), el("span", {className: "en"}, l.en)))));
@@ -91,26 +178,29 @@ async function play(a, b, rate, id) {
   player.pauseVideo(); light(-1);
 }
 async function wait(ms, id) { const t = performance.now(); while (performance.now() - t < ms) { await sleep(40); check(id); } }
-const halt = () => { run++; if (ready) player.pauseVideo(); light(-1); };
+const halt = () => { run++; active = false; if (ready) player.pauseVideo(); light(-1); };
 
 async function playLine(i) {
   if (!ready || recorder) return;
   const s = steps[at]; halt(); const id = run;
-  if (s && s.mode !== "record" && at < steps.length) idle("Keep going");
+  if (s && s.mode !== "record") idle("Keep going");
   try { await play(clip.lines[i].s, clip.lines[i].e, s?.rate || 1, id); } catch (e) { if (!(e instanceof Stopped)) throw e; }
 }
+// Only count time you're really practicing: not paused, not in another tab.
+setInterval(() => { if ((active || recorder) && !document.hidden && S.now) { S.now.ms += 1000; if (S.now.ms % 5000 === 0) save(); } }, 1000);
 
 // ---------- running a step ----------
 function show() {
-  const s = steps[at]; rep = li = 0; halt(); note(""); $("takes").replaceChildren(); draw(); words(s.text);
+  const s = steps[at]; rep = li = 0; halt(); note(""); $("takes").replaceChildren(); $("won").hidden = true; $("work").hidden = false; draw(); words(s.text);
+  if (S.now) { S.now.at = at; save(); }
   $("step").textContent = s.name; $("how").textContent = s.how; $("count").textContent = "";
   if (s.name === "Shadow") note(clip.tip);
   if (s.mode === "record") recordStep(); else idle("Start");
 }
-function idle(label) { acts(btn(label, go, true), btn(at < steps.length - 1 ? "Skip this part" : "Finish", next)); }
+function idle(label) { acts(btn(label, go, true), btn("Skip this part", next)); }
 async function go() {
   if (!ready) { note("The video is still loading. Give it a second."); return; }
-  const s = steps[at]; halt(); const id = run; note("");
+  const s = steps[at]; halt(); const id = run; note(""); active = true;
   acts(btn("Pause", () => { halt(); idle("Keep going"); $("count").textContent = "Paused"; }, true), btn("Skip this part", next));
   try {
     for (; rep < s.reps; rep++) {
@@ -128,8 +218,8 @@ async function go() {
       $("count").textContent = `Time ${rep + 1} of ${s.reps}`;
       await play(start(), end(), s.rate, id); await wait(1300, id);
     }
-    light(-1); $("count").textContent = "Done"; acts(btn("Next: " + steps[at + 1].name, next, true), btn("Do it again", () => { rep = li = 0; go(); }));
-  } catch (e) { if (!(e instanceof Stopped)) { console.error(e); note("Something went wrong with the video. Reload the page and try again."); } }
+    active = false; light(-1); $("count").textContent = "Done"; acts(btn("Next: " + steps[at + 1].name, next, true), btn("Do it again", () => { rep = li = 0; go(); }));
+  } catch (e) { if (!(e instanceof Stopped)) { active = false; console.error(e); note("Something went wrong with the video. Reload the page and try again."); } }
 }
 function next() { stopMic(); if (at < steps.length - 1) { at++; show(); } else finish(); }
 
@@ -154,51 +244,79 @@ async function record() {
 }
 const take = (label, blob) => { const u = URL.createObjectURL(blob); urls.push(u); return el("div", {}, el("p", {}, label), el("audio", {controls: true, src: u, preload: "metadata"})); };
 async function compare(blob) {
-  const k = `${clip.id}:first`; let first = await store.get(k);
-  if (!practice && (S.day === 1 || !first)) { await store.put(k, blob); first = null; }
+  const k = `${clip.id}:first`, st = status(clip.id); let first = await store.get(k);
+  if ((st.day === 1 && !st.today) || !first) { await store.put(k, blob); first = null; }
+  await store.put(`${clip.id}:last`, blob);
   urls.forEach(URL.revokeObjectURL); urls = [];
   $("count").textContent = "Now compare";
   $("takes").replaceChildren(take("You, just now", blob), ...(first ? [take("You, first recording", first)] : []));
   acts(btn("Finish", next, true), btn("Hear the original", () => { halt(); play(start(), end(), 1, run).catch(() => {}); }), btn("Record again", record));
 }
 
-// ---------- finishing a day ----------
+// ---------- finishing a session ----------
 function finish() {
   halt(); stopMic();
-  if (!practice) { S.sessions++; S.last = today(); save(); }
-  doneScreen();
+  const min = Math.round(S.now.ms / 60000), mine = S.log.find(x => x.d === today() && x.clip === clip.id);
+  if (!mine && min < COUNTS_AT) {
+    at = steps.length - 1; $("takes").replaceChildren(); $("count").textContent = "";
+    $("step").textContent = "Not quite a session yet"; $("how").textContent = `You've practiced for ${plural(min, "minute")}. A day counts once you've done at least ${COUNTS_AT}, so your stamps mean something.`;
+    acts(btn("Do the Shadow part", () => { at = steps.findIndex(s => s.name === "Shadow"); show(); }, true), btn("Home", goHome)); return;
+  }
+  const before = earned();
+  if (mine) mine.min += min; else S.log.push({d: today(), clip: clip.id, min});
+  S.now = null; save();
+  const st = status(clip.id), fresh = earned().filter(x => !before.includes(x)), wk = weekCount(monday(new Date()));
+  $("work").hidden = true; $("won").hidden = false; steps.length && (at = steps.length); draw(); scrollTo(0, 0);
+  $("wonHead").textContent = st.finished ? "Clip finished!" : mine ? "Extra practice done" : `Day ${st.done} done`;
+  $("wonText").textContent = `You practiced for ${plural(min, "minute")}. That's ${wk} of ${S.goal} days this week.`;
+  $("wonNext").textContent = st.finished ? (clips.some(c => !status(c.id).finished) ? "Your next clip will be waiting tomorrow." : "That's every clip. Ask Claude to add more.") : `Day ${st.done + 1} opens tomorrow. Sleeping on it helps it stick.`;
+  $("wonMiles").replaceChildren(...fresh.map(f => el("li", {}, "New milestone: " + f)));
+  clip = null;
 }
-function doneScreen() {
-  practice = true; at = steps.length; draw(); note(""); words(true); $("takes").replaceChildren(); $("count").textContent = "";
-  const n = clips.findIndex(c => c.id === clip.id), more = clips[n + 1];
-  $("step").textContent = "Done for today";
-  $("how").textContent = S.day < DAYS ? `Come back tomorrow for day ${S.day + 1} of this clip. The night in between helps it stick.`
-    : more ? `That's this clip finished. Tomorrow you start "${more.title}".` : "That's every clip finished. Ask Claude to add more to your shadowing site.";
-  acts(btn("Practice again", () => { at = 0; show(); }));
+
+// ---------- moving progress between devices ----------
+const pack = () => btoa(JSON.stringify({l: S.log.map(x => [x.d, x.clip, x.min]), c: S.clip, g: S.goal})).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function merge(text) {
+  try {
+    const code = text.trim().split("sync=").pop(), o = JSON.parse(atob(code.replace(/-/g, "+").replace(/_/g, "/")));
+    if (!Array.isArray(o.l)) return -1; let added = 0;
+    for (const [d, c, m] of o.l) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(d) || !/^[\w-]{1,60}$/.test(c) || !(m >= 0 && m < 1000)) continue;
+      const mine = S.log.find(x => x.d === d && x.clip === c);
+      if (!mine) { S.log.push({d, clip: c, min: Math.round(m)}); added++; } else if (m > mine.min) { mine.min = Math.round(m); added++; }
+    }
+    if (added && clips.some(c => c.id === o.c)) S.clip = o.c;
+    save(); return added;
+  } catch { return -1; }
 }
-// A new calendar day moves you to the next day, or to the next clip after day 4.
-function rollover() {
-  if (!S.last || S.last === today()) return;
-  if (S.day < DAYS) S.day++; else { const n = clips.findIndex(c => c.id === S.clip); if (n + 1 < clips.length) S.clip = clips[n + 1].id; S.day = 1; }
-  S.last = null; save();
-}
-function load() {
-  clip = clips.find(c => c.id === S.clip) || clips[0]; if (S.clip !== clip.id) { S.clip = clip.id; S.day = 1; S.last = null; save(); }
-  steps = plan(S.day); at = 0; drawLines();
-  practice = S.last === today(); if (practice) doneScreen(); else show();
-}
+const said = n => $("syncMsg").textContent = n < 0 ? "That doesn't look like a progress link. Copy it again on the other device." : n ? `Added ${plural(n, "session")} from your other device.` : "Already up to date.";
+function takeSync() { if (!location.hash.startsWith("#sync=")) return false; const n = merge(location.hash); history.replaceState(null, "", location.pathname); clip = null; view(); said(n); $("sync").open = true; return true; }
+$("copy").onclick = async () => { const link = location.origin + location.pathname + "#sync=" + pack(); try { await navigator.clipboard.writeText(link); $("syncMsg").textContent = "Copied. Now paste it into this box on your other device."; } catch { $("paste").value = link; $("paste").select(); $("syncMsg").textContent = "Copy the text in the box, then paste it on your other device."; } };
+$("add").onclick = () => { if (!$("paste").value.trim()) { $("syncMsg").textContent = "Paste your progress link in the box first."; return; } const n = merge($("paste").value); $("paste").value = ""; home(); said(n); };
+
 $("furi").onclick = () => { S.furi = !S.furi; save(); draw(); };
 $("eng").onclick = () => { S.eng = !S.eng; save(); draw(); };
-$("skip").onclick = () => { halt(); stopMic(); const n = clips.findIndex(c => c.id === clip.id), old = clip.video; S.clip = clips[(n + 1) % clips.length].id; S.day = 1; S.last = null; save(); load(); if (ready && old !== clip.video) player.cueVideoById(clip.video, start()); };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.last && S.last !== today()) { rollover(); load(); } });
+$("goal").onchange = e => { S.goal = +e.target.value; save(); home(); };
+$("mPrev").onclick = () => { month--; home(); }; $("mNext").onclick = () => { month++; home(); };
+$("back").onclick = goHome; $("wonHome").onclick = goHome;
+let seen = today();
+document.addEventListener("visibilitychange", () => { save(); if (!document.hidden && seen !== today()) { seen = today(); if (location.hash !== "#session") home(); } });
+
+// ---------- YouTube ----------
+let asked = false, loaded = null;
+function loadVideo() {
+  if (ready) { if (loaded !== clip.video) { loaded = clip.video; player.cueVideoById(clip.video, start()); } return; }
+  if (asked) return; asked = true;
+  window.onYouTubeIframeAPIReady = () => {
+    loaded = clip.video;
+    player = new YT.Player("player", {videoId: loaded, playerVars: {playsinline: 1, rel: 0, start: Math.floor(start()), cc_load_policy: 0, origin: location.origin},
+      events: {onReady: () => { ready = true; if (clip && clip.video !== loaded) loadVideo(); }, onError: () => note("YouTube wouldn't play this video. Try another clip, or ask Claude to swap it.")}});
+  };
+  const s = el("script", {src: "https://www.youtube.com/iframe_api"}); s.onerror = () => { asked = false; note("YouTube didn't load. Check your connection, or turn off blockers for this site."); }; document.head.append(s);
+}
 
 (async () => {
   try { clips = await (await fetch("clips.json", {cache: "no-cache"})).json(); }
-  catch { $("title").textContent = "Couldn't load your clips"; $("sub").textContent = "Check your connection and reload."; return; }
-  rollover(); load();
-  window.onYouTubeIframeAPIReady = () => {
-    player = new YT.Player("player", {videoId: clip.video, playerVars: {playsinline: 1, rel: 0, start: Math.floor(start()), cc_load_policy: 0, origin: location.origin},
-      events: {onReady: () => { ready = true; }, onError: () => note("YouTube wouldn't play this video. Try the next clip, or ask Claude to swap it.")}});
-  };
-  const s = el("script", {src: "https://www.youtube.com/iframe_api"}); s.onerror = () => note("YouTube didn't load. Check your connection, or turn off blockers for this site."); document.head.append(s);
+  catch { $("hTitle").textContent = "Couldn't load your clips"; $("hState").textContent = "Check your connection and reload."; return; }
+  save(); if (!takeSync()) view();
 })();
